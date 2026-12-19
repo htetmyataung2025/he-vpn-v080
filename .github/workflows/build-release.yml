@@ -1,0 +1,45 @@
+name: Build Release APK
+on:
+  workflow_dispatch:
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip source
+        run: unzip -o *.zip -d src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Create debug keystore
+        run: keytool -genkeypair -v -keystore src/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Decode release keystore from secret
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "KEYSTORE_BASE64 secret is missing"; exit 1; fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > src/release.jks
+          test -s src/release.jks
+      - name: Use the real key alias from secret
+        run: |
+          sed -i 's/keyAlias = "upload"/keyAlias = System.getenv("KEY_ALIAS") ?: "hevpn"/' src/app/build.gradle.kts
+          grep -n 'keyAlias' src/app/build.gradle.kts
+      - name: Build release APK
+        working-directory: src
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/src/release.jks
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: chmod +x gradlew && ./gradlew assembleRelease
+      - name: Verify signer is the old H&E release key
+        run: |
+          APK=$(ls src/app/build/outputs/apk/release/*.apk | head -n 1)
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee signer.txt
+          grep -qi '6da86bdb2d6cab1b82d253d8c4750391fe5bd06e7550a23dc9e0f3a47bbdf432' signer.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: src/app/build/outputs/apk/release/*.apk
