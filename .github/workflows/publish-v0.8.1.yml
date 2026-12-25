@@ -1,0 +1,36 @@
+name: Publish v0.8.1
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Build 19 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: app-release
+          path: artifact
+          run-id: 51722376625
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          apk=$(find artifact -type f -name '*.apk' | head -n 1)
+          test -n "$apk"
+          cp "$apk" HE-VPN-v0.8.1.apk
+          ls -lh HE-VPN-v0.8.1.apk
+          notes='HE-VPN v0.8.1 (Build #19).'
+          if gh release view v0.8.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.8.1 HE-VPN-v0.8.1.apk --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit v0.8.1 --title 'HE-VPN v0.8.1' --notes "$notes" --latest --repo "$GITHUB_REPOSITORY"
+          elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.8.1" >/dev/null 2>&1; then
+            gh release create v0.8.1 HE-VPN-v0.8.1.apk --title 'HE-VPN v0.8.1' --notes "$notes" --latest --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create v0.8.1 HE-VPN-v0.8.1.apk --target e0719e5b4ee5c1d9e48a2f7d5dbd5a5de1e6a3fb --title 'HE-VPN v0.8.1' --notes "$notes" --latest --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release view v0.8.1 --repo "$GITHUB_REPOSITORY"
